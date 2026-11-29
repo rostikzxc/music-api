@@ -147,3 +147,37 @@ async def test_refresh_reuse_detection(client: AsyncClient, tokens: dict[str, st
 
     assert use_new_token.status_code == 401
     assert use_new_token.json() == {"detail": "Could not validate credentials"}
+
+
+@pytest.mark.asyncio
+async def test_logout_success(client: AsyncClient, tokens: dict[str, str]) -> None:
+
+    logout = await client.post("/auth/logout", json={"refresh_token": tokens["refresh_token"]})
+
+    assert logout.status_code == 204, logout.text
+
+    response = await client.post("/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Could not validate credentials"}
+
+
+@pytest.mark.asyncio
+async def test_logout_twice(client: AsyncClient, tokens: dict[str, str]) -> None:
+
+    first = await client.post("/auth/logout", json={"refresh_token": tokens["refresh_token"]})
+
+    assert first.status_code == 204, first.text
+
+    response = await client.post("/auth/logout", json={"refresh_token": tokens["refresh_token"]})
+
+    assert response.status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_logout_unknown_token(client: AsyncClient) -> None:
+
+    response = await client.post("/auth/logout", json={"refresh_token": "unknown-token"})
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Could not validate credentials"}
