@@ -1,5 +1,9 @@
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.user import User
 
 
 @pytest.mark.asyncio
@@ -32,3 +36,25 @@ async def test_me_with_valid_token(
     assert response.status_code == 200
     assert response.json()["username"] == registered_user["username"]
     assert "hashed_password" not in response.text
+
+
+@pytest.mark.asyncio
+async def test_me_deactivated_user(
+    client: AsyncClient,
+    test_session: AsyncSession,
+    registered_user: dict[str, str],
+    tokens: dict[str, str],
+) -> None:
+
+    await test_session.execute(
+        update(User).where(User.username == registered_user["username"]).values(is_active=False)
+    )
+
+    await test_session.commit()
+
+    response = await client.get(
+        "/users/me", headers={"Authorization": f"Bearer {tokens['access_token']}"}
+    )
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": "User deactivated"}

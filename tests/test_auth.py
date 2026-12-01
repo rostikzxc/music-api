@@ -1,7 +1,14 @@
+from datetime import UTC, datetime, timedelta
 from unittest.mock import ANY
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.security import hash_token
+from app.models.refresh_token import RefreshToken
+from app.models.user import User
 
 
 @pytest.mark.asyncio
@@ -178,6 +185,66 @@ async def test_logout_twice(client: AsyncClient, tokens: dict[str, str]) -> None
 async def test_logout_unknown_token(client: AsyncClient) -> None:
 
     response = await client.post("/auth/logout", json={"refresh_token": "unknown-token"})
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Could not validate credentials"}
+
+
+@pytest.mark.asyncio
+async def test_login_deactivated_user(
+    client: AsyncClient, test_session: AsyncSession, registered_user: dict[str, str]
+) -> None:
+
+    await test_session.execute(
+        update(User).where(User.username == registered_user["username"]).values(is_active=False)
+    )
+
+    await test_session.commit()
+
+    response = await client.post("/auth/login", data=registered_user)
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": "User deactivated"}
+
+
+@pytest.mark.asyncio
+async def test_refresh_deactivated_user(
+    client: AsyncClient,
+    test_session: AsyncSession,
+    registered_user: dict[str, str],
+    tokens: dict[str, str],
+) -> None:
+
+    await test_session.execute(
+        update(User).where(User.username == registered_user["username"]).values(is_active=False)
+    )
+
+    await test_session.commit()
+
+    response = await client.post("/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": "User deactivated"}
+
+
+@pytest.mark.asyncio
+async def test_refresh_expire_token(
+    client: AsyncClient,
+    test_session: AsyncSession,
+    tokens: dict[str, str],
+) -> None:
+
+    token_hash = hash_token(tokens["refresh_token"])
+
+    await test_session.execute(
+        update(RefreshToken)
+        .where(RefreshToken.token_hash == token_hash)
+        .values(expires_at=datetime.now(UTC) - timedelta(minutes=1))
+    )
+
+    await test_session.commit()
+
+    response = await client.post("/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
 
     assert response.status_code == 401
     assert response.json() == {"detail": "Could not validate credentials"}

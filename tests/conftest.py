@@ -78,3 +78,9 @@ async def tokens(client: AsyncClient, registered_user: dict[str, str]) -> dict[s
         "access_token": data["access_token"],
         "refresh_token": data["refresh_token"],
     }
+
+
+@pytest_asyncio.fixture
+async def test_session() -> AsyncGenerator[AsyncSession]:
+    async with t_SessionLocal() as t_session:
+        yield t_session
