@@ -1,6 +1,6 @@
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import update
+from sqlalchemy import delete, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user import User
@@ -58,3 +58,23 @@ async def test_me_deactivated_user(
 
     assert response.status_code == 403
     assert response.json() == {"detail": "User deactivated"}
+
+
+@pytest.mark.asyncio
+async def test_me_deleted_user(
+    client: AsyncClient,
+    test_session: AsyncSession,
+    registered_user: dict[str, str],
+    tokens: dict[str, str],
+) -> None:
+
+    await test_session.execute(delete(User).where(User.username == registered_user["username"]))
+
+    await test_session.commit()
+
+    response = await client.get(
+        "/users/me", headers={"Authorization": f"Bearer {tokens['access_token']}"}
+    )
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Could not validate credentials"}

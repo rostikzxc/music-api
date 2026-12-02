@@ -3,7 +3,7 @@ from unittest.mock import ANY
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import update
+from sqlalchemy import delete, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import hash_token
@@ -228,7 +228,7 @@ async def test_refresh_deactivated_user(
 
 
 @pytest.mark.asyncio
-async def test_refresh_expire_token(
+async def test_refresh_expired_token(
     client: AsyncClient,
     test_session: AsyncSession,
     tokens: dict[str, str],
@@ -241,6 +241,24 @@ async def test_refresh_expire_token(
         .where(RefreshToken.token_hash == token_hash)
         .values(expires_at=datetime.now(UTC) - timedelta(minutes=1))
     )
+
+    await test_session.commit()
+
+    response = await client.post("/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Could not validate credentials"}
+
+
+@pytest.mark.asyncio
+async def test_refresh_deleted_user(
+    client: AsyncClient,
+    test_session: AsyncSession,
+    registered_user: dict[str, str],
+    tokens: dict[str, str],
+) -> None:
+
+    await test_session.execute(delete(User).where(User.username == registered_user["username"]))
 
     await test_session.commit()
 
