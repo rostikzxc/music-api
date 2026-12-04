@@ -22,6 +22,7 @@ async def test_me_with_invalid_token(client: AsyncClient) -> None:
 
     assert response.status_code == 401
     assert response.json() == {"detail": "Could not validate credentials"}
+    assert response.headers["WWW-Authenticate"] == "Bearer"
 
 
 @pytest.mark.asyncio

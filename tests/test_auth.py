@@ -90,6 +90,7 @@ async def test_login_invalid_credentials(
 
     assert response.status_code == 401
     assert response.json() == {"detail": "Invalid username or password"}
+    assert response.headers["WWW-Authenticate"] == "Bearer"
 
 
 @pytest.mark.asyncio
