@@ -1,18 +1,26 @@
 class MusicError(Exception):
-    pass
+    status_code: int = 500
+    detail: str = "Internal server error"
+    headers: dict[str, str] | None = None
 
 
 class UsernameTaken(MusicError):
-    pass
+    status_code = 409
+    detail = "Username already taken"
 
 
 class InvalidCredentials(MusicError):
-    pass
+    status_code = 401
+    detail = "Invalid username or password"
+    headers = {"WWW-Authenticate": "Bearer"}
 
 
 class UserDeactivated(MusicError):
-    pass
+    status_code = 403
+    detail = "User deactivated"
 
 
 class InvalidToken(MusicError):
-    pass
+    status_code = 401
+    detail = "Could not validate credentials"
+    headers = {"WWW-Authenticate": "Bearer"}
