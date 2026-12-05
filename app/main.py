@@ -3,6 +3,7 @@ from fastapi.responses import JSONResponse
 
 from app.core.exceptions import MusicError
 from app.routers.auth import router as auth_router
+from app.routers.tracks import router as tracks_router
 from app.routers.users import router as users_router
 
 app = FastAPI(title="Music API")
@@ -10,6 +11,8 @@ app = FastAPI(title="Music API")
 app.include_router(auth_router)
 
 app.include_router(users_router)
+
+app.include_router(tracks_router)
 
 
 @app.get("/health")
