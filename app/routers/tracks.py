@@ -16,8 +16,8 @@ router = APIRouter(prefix="/tracks", tags=["tracks"])
 async def create(
     session: Annotated[AsyncSession, Depends(get_session)],
     user: Annotated[User, Depends(get_current_user)],
-    date: TrackCreate,
+    data: TrackCreate,
 ) -> TrackRead:
     service = TrackService(session)
 
-    return await service.create_track(user, date)
+    return await service.create_track(user, data)

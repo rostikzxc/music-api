@@ -21,7 +21,7 @@ async def test_track_success(
 
     assert response.status_code == 201
     assert response.json() == {
-        "id": 1,
+        "id": ANY,
         "title": "test_track_name",
         "duration": 60,
         "created_at": ANY,
@@ -30,13 +30,9 @@ async def test_track_success(
 
 
 @pytest.mark.asyncio
-async def test_track_without_token(
-    client: AsyncClient,
-    registered_user: dict[str, str],
-    tokens: dict[str, str],
-) -> None:
+async def test_track_without_token(client: AsyncClient) -> None:
 
-    response = await client.post("/tracks", json={"title": "test_track_me", "duration": "60"})
+    response = await client.post("/tracks", json={"title": "test_track_me", "duration": 60})
 
     assert response.status_code == 401
     assert response.json() == {"detail": "Not authenticated"}
@@ -44,7 +40,7 @@ async def test_track_without_token(
 
 
 @pytest.mark.asyncio
-async def test_track_invalid_id(
+async def test_track_ignores_user_id_from_body(
     client: AsyncClient,
     registered_user: dict[str, str],
     tokens: dict[str, str],
@@ -68,7 +64,7 @@ async def test_track_invalid_id(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("body"),
+    "body",
     [
         {"title": " ", "duration": 60},
         {"title": "a" * 101, "duration": 60},

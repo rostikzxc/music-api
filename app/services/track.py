@@ -11,12 +11,12 @@ class TrackService:
         self.session = session
         self.track_repo = TrackRepository(session)
 
-    async def create_track(self, user: User, date: TrackCreate) -> TrackRead:
+    async def create_track(self, user: User, data: TrackCreate) -> TrackRead:
 
         track = Track(
             user_id=user.id,
-            title=date.title,
-            duration=date.duration,
+            title=data.title,
+            duration=data.duration,
         )
 
         await self.track_repo.add(track)
