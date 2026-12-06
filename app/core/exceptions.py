@@ -24,3 +24,8 @@ class InvalidToken(MusicError):
     status_code = 401
     detail = "Could not validate credentials"
     headers = {"WWW-Authenticate": "Bearer"}
+
+
+class TrackNotFound(MusicError):
+    status_code = 404
+    detail = "Track not found"

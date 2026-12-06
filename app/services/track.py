@@ -1,5 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import TrackNotFound
 from app.models.track import Track
 from app.models.user import User
 from app.repositories.track import TrackRepository
@@ -31,6 +32,25 @@ class TrackService:
                 id=user.id,
                 username=user.username,
             ),
+        )
+
+        return track_read
+
+    async def get_track(self, track_id: int) -> TrackRead:
+
+        row = await self.track_repo.get_public_with_owner(track_id)
+
+        if row is None:
+            raise TrackNotFound
+
+        track, user = row
+
+        track_read = TrackRead(
+            id=track_id,
+            title=track.title,
+            duration=track.duration,
+            created_at=track.created_at,
+            uploader=UploaderShort(id=user.id, username=user.username),
         )
 
         return track_read
