@@ -2,6 +2,12 @@ from unittest.mock import ANY
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.user import User
+
+INT32_MAX = 2**31 - 1
 
 
 @pytest.mark.asyncio
@@ -91,5 +97,94 @@ async def test_track_invalid(
     response = await client.post(
         "/tracks", json=body, headers={"Authorization": f"Bearer {tokens['access_token']}"}
     )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_get_track_success(
+    client: AsyncClient,
+    registered_user: dict[str, str],
+    tokens: dict[str, str],
+) -> None:
+
+    auth = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    create_track = await client.post(
+        "/tracks",
+        json={"title": "test_track_name", "duration": 60},
+        headers=auth,
+    )
+
+    created = create_track.json()
+    track_id = created["id"]
+    user_id = created["uploader"]["id"]
+    username = created["uploader"]["username"]
+
+    assert create_track.status_code == 201
+
+    response = await client.get(f"/tracks/{track_id}")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "id": track_id,
+        "title": "test_track_name",
+        "duration": 60,
+        "created_at": ANY,
+        "uploader": {"id": user_id, "username": username},
+    }
+
+
+@pytest.mark.asyncio
+async def test_get_track_unknown_id(
+    client: AsyncClient,
+) -> None:
+
+    response = await client.get("/tracks/1")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Track not found"}
+
+
+@pytest.mark.asyncio
+async def test_get_track_deactivated_uploader(
+    client: AsyncClient,
+    test_session: AsyncSession,
+    registered_user: dict[str, str],
+    tokens: dict[str, str],
+) -> None:
+
+    auth = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    create_track = await client.post(
+        "/tracks",
+        json={"title": "test_track_name", "duration": 60},
+        headers=auth,
+    )
+
+    assert create_track.status_code == 201
+
+    created = create_track.json()
+    track_id = created["id"]
+    username = created["uploader"]["username"]
+
+    await test_session.execute(
+        update(User).where(User.username == username).values(is_active=False)
+    )
+
+    await test_session.commit()
+
+    response = await client.get(f"/tracks/{track_id}")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Track not found"}
+
+
+@pytest.mark.asyncio
+async def test_get_track_id_exceeds_int_limit(
+    client: AsyncClient,
+) -> None:
+
+    response = await client.get(f"/tracks/{INT32_MAX + 1}")
 
     assert response.status_code == 422
