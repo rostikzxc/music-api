@@ -1,4 +1,6 @@
-from sqlalchemy import select
+from collections.abc import Sequence
+
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.track import Track
@@ -39,3 +41,28 @@ class TrackRepository:
         row = result.one_or_none()
 
         return row
+
+    async def get_tracks(self, offset: int, limit: int) -> Sequence[tuple[Track, User]]:
+        stmt = (
+            select(Track, User)
+            .join(User, Track.user_id == User.id)
+            .where(User.is_active)
+            .order_by(Track.created_at.desc(), Track.id.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+
+        result = await self.session.execute(stmt)
+
+        return result.all()
+
+    async def count_tracks(self) -> int:
+        stmt = (
+            select(func.count())
+            .select_from(Track)
+            .join(User, Track.user_id == User.id)
+            .where(User.is_active)
+        )
+
+        result = await self.session.execute(stmt)
+        return result.scalar_one()

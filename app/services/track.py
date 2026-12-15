@@ -4,6 +4,7 @@ from app.core.exceptions import TrackNotFound
 from app.models.track import Track
 from app.models.user import User
 from app.repositories.track import TrackRepository
+from app.schemas.pagination import Page
 from app.schemas.track import TrackCreate, TrackRead, UploaderShort
 
 
@@ -54,3 +55,28 @@ class TrackService:
         )
 
         return track_read
+
+    async def get_tracks(self, page: int, size: int) -> Page[TrackRead]:
+
+        offset = (page - 1) * size
+
+        rows = await self.track_repo.get_tracks(offset, size)
+
+        items: list[TrackRead] = []
+
+        for track, user in rows:
+            items.append(
+                TrackRead(
+                    id=track.id,
+                    title=track.title,
+                    duration=track.duration,
+                    created_at=track.created_at,
+                    uploader=UploaderShort(id=user.id, username=user.username),
+                )
+            )
+
+        total = await self.track_repo.count_tracks()
+
+        tracks = Page[TrackRead](items=items, total=total, page=page, size=size)
+
+        return tracks
