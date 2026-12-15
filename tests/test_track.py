@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from unittest.mock import ANY
 
 import pytest
@@ -5,15 +6,14 @@ from httpx import AsyncClient
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.track import Track
 from app.models.user import User
 
 INT32_MAX = 2**31 - 1
 
 
 @pytest.mark.asyncio
-async def test_track_success(
-    client: AsyncClient, registered_user: dict[str, str], tokens: dict[str, str]
-) -> None:
+async def test_track_success(client: AsyncClient, tokens: dict[str, str]) -> None:
 
     auth = {"Authorization": f"Bearer {tokens['access_token']}"}
 
@@ -48,7 +48,6 @@ async def test_track_without_token(client: AsyncClient) -> None:
 @pytest.mark.asyncio
 async def test_track_ignores_user_id_from_body(
     client: AsyncClient,
-    registered_user: dict[str, str],
     tokens: dict[str, str],
 ) -> None:
 
@@ -104,7 +103,6 @@ async def test_track_invalid(
 @pytest.mark.asyncio
 async def test_get_track_success(
     client: AsyncClient,
-    registered_user: dict[str, str],
     tokens: dict[str, str],
 ) -> None:
 
@@ -116,12 +114,12 @@ async def test_get_track_success(
         headers=auth,
     )
 
+    assert create_track.status_code == 201
+
     created = create_track.json()
     track_id = created["id"]
     user_id = created["uploader"]["id"]
     username = created["uploader"]["username"]
-
-    assert create_track.status_code == 201
 
     response = await client.get(f"/tracks/{track_id}")
 
@@ -150,7 +148,6 @@ async def test_get_track_unknown_id(
 async def test_get_track_deactivated_uploader(
     client: AsyncClient,
     test_session: AsyncSession,
-    registered_user: dict[str, str],
     tokens: dict[str, str],
 ) -> None:
 
@@ -188,3 +185,237 @@ async def test_get_track_id_exceeds_int_limit(
     response = await client.get(f"/tracks/{INT32_MAX + 1}")
 
     assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_get_tracks_success(
+    client: AsyncClient,
+) -> None:
+
+    response = await client.get("/tracks")
+
+    assert response.status_code == 200
+    assert response.json() == {"items": [], "total": 0, "page": 1, "size": 15}
+
+
+@pytest.mark.asyncio
+async def test_get_tracks_with_items(
+    client: AsyncClient,
+    tokens: dict[str, str],
+) -> None:
+
+    auth = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    create_track = await client.post(
+        "/tracks",
+        json={"title": "test_track_name", "duration": 60},
+        headers=auth,
+    )
+
+    assert create_track.status_code == 201
+
+    created = create_track.json()
+    track_id = created["id"]
+    user_id = created["uploader"]["id"]
+    username = created["uploader"]["username"]
+
+    response = await client.get("/tracks")
+
+    assert response.status_code == 200
+    assert response.json()["items"] == [
+        {
+            "id": track_id,
+            "title": "test_track_name",
+            "duration": 60,
+            "created_at": ANY,
+            "uploader": {"id": user_id, "username": username},
+        },
+    ]
+
+
+@pytest.mark.asyncio
+async def test_get_tracks_newest_first(
+    client: AsyncClient,
+    tokens: dict[str, str],
+) -> None:
+
+    auth = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    create_first_track = await client.post(
+        "/tracks",
+        json={"title": "test_track_name", "duration": 60},
+        headers=auth,
+    )
+
+    assert create_first_track.status_code == 201
+
+    create_second_track = await client.post(
+        "/tracks",
+        json={"title": "test_track_name", "duration": 60},
+        headers=auth,
+    )
+
+    assert create_second_track.status_code == 201
+
+    first_track = create_first_track.json()
+    second_track = create_second_track.json()
+
+    response = await client.get("/tracks")
+
+    assert response.status_code == 200
+    assert response.json()["items"] == [second_track, first_track]
+
+
+@pytest.mark.asyncio
+async def test_get_tracks_by_bigger_id(
+    client: AsyncClient,
+    test_session: AsyncSession,
+    tokens: dict[str, str],
+) -> None:
+
+    auth = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    create_first_track = await client.post(
+        "/tracks",
+        json={"title": "test_track_name", "duration": 60},
+        headers=auth,
+    )
+
+    assert create_first_track.status_code == 201
+
+    first_track = create_first_track.json()
+    track_id = first_track["id"]
+
+    await test_session.execute(
+        update(Track)
+        .where(Track.id == track_id)
+        .values(created_at=datetime(2026, 1, 1, 10, 0, tzinfo=UTC))
+    )
+
+    await test_session.commit()
+
+    create_second_track = await client.post(
+        "/tracks",
+        json={"title": "test_track_name", "duration": 60},
+        headers=auth,
+    )
+
+    assert create_second_track.status_code == 201
+
+    second_track = create_second_track.json()
+    track_id = second_track["id"]
+
+    await test_session.execute(
+        update(Track)
+        .where(Track.id == track_id)
+        .values(created_at=datetime(2026, 1, 1, 10, 0, tzinfo=UTC))
+    )
+
+    await test_session.commit()
+
+    response = await client.get("/tracks")
+
+    ids = [t["id"] for t in response.json()["items"]]
+
+    assert response.status_code == 200
+    assert ids == [second_track["id"], first_track["id"]]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query",
+    [{"page": 0, "size": 15}, {"page": 1, "size": 0}, {"page": 1, "size": 101}],
+    ids=[
+        "page_less_than_min_length_limit",
+        "size_less_than_min_length_limit",
+        "size_more_than_max_length_limit",
+    ],
+)
+async def test_get_tracks_invalid_params(client: AsyncClient, query: dict[str, int]) -> None:
+
+    response = await client.get("/tracks", params=query)
+
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_get_tracks_valid_params(
+    client: AsyncClient,
+    tokens: dict[str, str],
+) -> None:
+    auth = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    created_ids = []
+    for _ in range(3):
+        response = await client.post(
+            "/tracks",
+            json={"title": "test_track_name", "duration": 60},
+            headers=auth,
+        )
+        assert response.status_code == 201
+        created_ids.append(response.json()["id"])
+
+    expected = created_ids[::-1]
+
+    first = await client.get("/tracks", params={"page": 1, "size": 2})
+    second = await client.get("/tracks", params={"page": 2, "size": 2})
+    third = await client.get("/tracks", params={"page": 3, "size": 2})
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert third.status_code == 200
+
+    f_ids = [t["id"] for t in first.json()["items"]]
+    s_ids = [t["id"] for t in second.json()["items"]]
+    t_ids = [t["id"] for t in third.json()["items"]]
+
+    assert f_ids == expected[0:2]
+    assert s_ids == expected[2:3]
+    assert t_ids == []
+
+    assert first.json()["total"] == 3
+    assert second.json()["total"] == 3
+    assert third.json()["total"] == 3
+
+    assert first.json()["page"] == 1
+    assert second.json()["page"] == 2
+    assert third.json()["page"] == 3
+
+    assert first.json()["size"] == 2
+    assert second.json()["size"] == 2
+    assert third.json()["size"] == 2
+
+
+@pytest.mark.asyncio
+async def test_get_tracks_deactivated_uploader(
+    client: AsyncClient,
+    test_session: AsyncSession,
+    tokens: dict[str, str],
+) -> None:
+
+    auth = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    create_track = await client.post(
+        "/tracks",
+        json={"title": "test_track_name", "duration": 60},
+        headers=auth,
+    )
+
+    assert create_track.status_code == 201
+
+    created = create_track.json()
+    username = created["uploader"]["username"]
+
+    await test_session.execute(
+        update(User).where(User.username == username).values(is_active=False)
+    )
+
+    await test_session.commit()
+
+    response = await client.get("/tracks")
+
+    data = response.json()
+
+    assert response.status_code == 200
+    assert data["total"] == 0
+    assert data["items"] == []
