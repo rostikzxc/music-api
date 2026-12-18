@@ -13,6 +13,15 @@ class TrackService:
         self.session = session
         self.track_repo = TrackRepository(session)
 
+    def _to_track_read(self, track: Track, user: User) -> TrackRead:
+        return TrackRead(
+            id=track.id,
+            title=track.title,
+            duration=track.duration,
+            created_at=track.created_at,
+            uploader=UploaderShort(id=user.id, username=user.username),
+        )
+
     async def create_track(self, user: User, data: TrackCreate) -> TrackRead:
 
         track = Track(
@@ -24,18 +33,7 @@ class TrackService:
         await self.track_repo.add(track)
         await self.session.commit()
 
-        track_read = TrackRead(
-            id=track.id,
-            title=track.title,
-            duration=track.duration,
-            created_at=track.created_at,
-            uploader=UploaderShort(
-                id=user.id,
-                username=user.username,
-            ),
-        )
-
-        return track_read
+        return self._to_track_read(track, user)
 
     async def get_track(self, track_id: int) -> TrackRead:
 
@@ -46,15 +44,7 @@ class TrackService:
 
         track, user = row
 
-        track_read = TrackRead(
-            id=track_id,
-            title=track.title,
-            duration=track.duration,
-            created_at=track.created_at,
-            uploader=UploaderShort(id=user.id, username=user.username),
-        )
-
-        return track_read
+        return self._to_track_read(track, user)
 
     async def get_tracks(self, page: int, size: int) -> Page[TrackRead]:
 
@@ -65,15 +55,7 @@ class TrackService:
         items: list[TrackRead] = []
 
         for track, user in rows:
-            items.append(
-                TrackRead(
-                    id=track.id,
-                    title=track.title,
-                    duration=track.duration,
-                    created_at=track.created_at,
-                    uploader=UploaderShort(id=user.id, username=user.username),
-                )
-            )
+            items.append(self._to_track_read(track, user))
 
         total = await self.track_repo.count_tracks()
 
