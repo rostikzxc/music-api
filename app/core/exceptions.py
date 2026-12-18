@@ -29,3 +29,8 @@ class InvalidToken(MusicError):
 class TrackNotFound(MusicError):
     status_code = 404
     detail = "Track not found"
+
+
+class ForbiddenError(MusicError):
+    status_code = 403
+    detail = "Only the owner or an admin can do this"

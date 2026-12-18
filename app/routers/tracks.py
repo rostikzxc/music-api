@@ -47,3 +47,14 @@ async def get_tracks(
     tracks = await service.get_tracks(page, size)
 
     return tracks
+
+
+@router.delete("/{track_id}", status_code=204)
+async def delete_by_id(
+    session: Annotated[AsyncSession, Depends(get_session)],
+    user: Annotated[User, Depends(get_current_user)],
+    track_id: Annotated[int, Path(ge=1, le=INT32_MAX)],
+) -> None:
+    service = TrackService(session)
+
+    await service.delete_by_id(track_id, user)

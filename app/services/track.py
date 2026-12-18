@@ -1,8 +1,8 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import TrackNotFound
+from app.core.exceptions import ForbiddenError, TrackNotFound
 from app.models.track import Track
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.repositories.track import TrackRepository
 from app.schemas.pagination import Page
 from app.schemas.track import TrackCreate, TrackRead, UploaderShort
@@ -62,3 +62,18 @@ class TrackService:
         tracks = Page[TrackRead](items=items, total=total, page=page, size=size)
 
         return tracks
+
+    async def delete_by_id(self, track_id: int, user: User) -> None:
+
+        row = await self.track_repo.get_public_with_owner(track_id)
+
+        if row is None:
+            raise TrackNotFound
+
+        track, _ = row
+
+        if user.id != track.user_id and user.role != UserRole.ADMIN:
+            raise ForbiddenError
+
+        await self.track_repo.delete(track)
+        await self.session.commit()
