@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from unittest.mock import ANY
 
@@ -7,7 +8,7 @@ from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.track import Track
-from app.models.user import User
+from app.models.user import User, UserRole
 
 INT32_MAX = 2**31 - 1
 
@@ -419,3 +420,204 @@ async def test_get_tracks_deactivated_uploader(
     assert response.status_code == 200
     assert data["total"] == 0
     assert data["items"] == []
+
+
+@pytest.mark.asyncio
+async def test_delete_by_another_user(
+    client: AsyncClient, create_user: Callable[[str], Awaitable[dict[str, str]]]
+) -> None:
+
+    user_a = await create_user("test_user1")
+    user_b = await create_user("test_user2")
+
+    auth_a = {"Authorization": f"Bearer {user_a['access_token']}"}
+    auth_b = {"Authorization": f"Bearer {user_b['access_token']}"}
+
+    create = await client.post(
+        "/tracks",
+        json={"title": "test_track_name", "duration": 60},
+        headers=auth_a,
+    )
+
+    assert create.status_code == 201
+
+    track_id = create.json()["id"]
+
+    get_by_id = await client.get(f"/tracks/{track_id}")
+
+    assert get_by_id.status_code == 200
+
+    delete = await client.delete(
+        f"/tracks/{track_id}",
+        headers=auth_b,
+    )
+
+    assert delete.status_code == 403
+    assert delete.json() == {"detail": "Only the owner or an admin can do this"}
+
+    check_track = await client.get(f"/tracks/{track_id}")
+
+    assert check_track.status_code == 200
+    assert check_track.json()["title"] == "test_track_name"
+
+
+@pytest.mark.asyncio
+async def test_delete_success(client: AsyncClient, tokens: dict[str, str]) -> None:
+
+    auth = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    create = await client.post(
+        "/tracks", json={"title": "test_track_name", "duration": 60}, headers=auth
+    )
+
+    assert create.status_code == 201
+
+    track_id = create.json()["id"]
+
+    check_track = await client.get(f"/tracks/{track_id}")
+
+    assert check_track.status_code == 200
+    assert check_track.json()["title"] == "test_track_name"
+
+    delete = await client.delete(f"/tracks/{track_id}", headers=auth)
+
+    assert delete.status_code == 204
+
+    check_delete = await client.get(f"/tracks/{track_id}")
+
+    assert check_delete.status_code == 404
+    assert check_delete.json() == {"detail": "Track not found"}
+
+
+@pytest.mark.asyncio
+async def test_delete_by_admin(
+    client: AsyncClient,
+    test_session: AsyncSession,
+    create_user: Callable[[str], Awaitable[dict[str, str]]],
+) -> None:
+
+    user = await create_user("test_user")
+    admin = await create_user("test_admin")
+
+    user_auth = {"Authorization": f"Bearer {user['access_token']}"}
+    admin_auth = {"Authorization": f"Bearer {admin['access_token']}"}
+
+    await test_session.execute(
+        update(User).where(User.username == "test_admin").values(role=UserRole.ADMIN)
+    )
+
+    await test_session.commit()
+
+    create = await client.post(
+        "/tracks", json={"title": "test_track_name", "duration": 60}, headers=user_auth
+    )
+
+    assert create.status_code == 201
+
+    track_id = create.json()["id"]
+
+    get_by_id = await client.get(f"/tracks/{track_id}")
+
+    assert get_by_id.status_code == 200
+
+    delete = await client.delete(f"/tracks/{track_id}", headers=admin_auth)
+
+    assert delete.status_code == 204
+
+    check_delete = await client.get(f"/tracks/{track_id}")
+
+    assert check_delete.status_code == 404
+    assert check_delete.json() == {"detail": "Track not found"}
+
+
+@pytest.mark.asyncio
+async def test_delete_without_token(
+    client: AsyncClient,
+    tokens: dict[str, str],
+) -> None:
+
+    auth = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    create = await client.post(
+        "/tracks",
+        json={"title": "test_track_name", "duration": 60},
+        headers=auth,
+    )
+
+    assert create.status_code == 201
+
+    track_id = create.json()["id"]
+
+    get_by_id = await client.get(f"/tracks/{track_id}")
+
+    assert get_by_id.status_code == 200
+
+    delete = await client.delete(f"/tracks/{track_id}")
+
+    assert delete.status_code == 401
+    assert delete.json() == {"detail": "Not authenticated"}
+    assert delete.headers["WWW-Authenticate"] == "Bearer"
+
+
+@pytest.mark.asyncio
+async def test_delete_wrong_id(client: AsyncClient, tokens: dict[str, str]) -> None:
+
+    auth = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    delete = await client.delete(f"/tracks/{60065}", headers=auth)
+
+    assert delete.status_code == 404
+    assert delete.json() == {"detail": "Track not found"}
+
+
+@pytest.mark.asyncio
+async def test_delete_with_deactivated_user(
+    client: AsyncClient,
+    test_session: AsyncSession,
+    create_user: Callable[[str], Awaitable[dict[str, str]]],
+) -> None:
+
+    user = await create_user("test_user")
+    admin = await create_user("test_admin")
+
+    user_auth = {"Authorization": f"Bearer {user['access_token']}"}
+    admin_auth = {"Authorization": f"Bearer {admin['access_token']}"}
+
+    await test_session.execute(
+        update(User).where(User.username == "test_admin").values(role=UserRole.ADMIN)
+    )
+
+    await test_session.commit()
+
+    create = await client.post(
+        "/tracks", json={"title": "test_track_name", "duration": 60}, headers=user_auth
+    )
+
+    assert create.status_code == 201
+
+    track_id = create.json()["id"]
+
+    get_by_id = await client.get(f"/tracks/{track_id}")
+
+    assert get_by_id.status_code == 200
+
+    await test_session.execute(
+        update(User).where(User.username == "test_user").values(is_active=False)
+    )
+
+    await test_session.commit()
+
+    delete = await client.delete(f"/tracks/{track_id}", headers=admin_auth)
+
+    assert delete.status_code == 404
+    assert delete.json() == {"detail": "Track not found"}
+
+
+@pytest.mark.asyncio
+async def test_delete_int32_max(client: AsyncClient, tokens: dict[str, str]) -> None:
+
+    auth = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    delete = await client.delete(f"/tracks/{INT32_MAX + 1}", headers=auth)
+
+    assert delete.status_code == 422

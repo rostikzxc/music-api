@@ -1,5 +1,6 @@
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 
+import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
@@ -84,3 +85,38 @@ async def tokens(client: AsyncClient, registered_user: dict[str, str]) -> dict[s
 async def test_session() -> AsyncGenerator[AsyncSession]:
     async with t_SessionLocal() as t_session:
         yield t_session
+
+
+@pytest.fixture
+def create_user(client: AsyncClient) -> Callable[[str], Awaitable[dict[str, str]]]:
+
+    async def _create_user(username: str) -> dict[str, str]:
+
+        register = await client.post(
+            "/auth/register",
+            json={
+                "username": username,
+                "password": TEST_PASSWORD,
+            },
+        )
+
+        assert register.status_code == 201, register.text
+
+        login = await client.post(
+            "/auth/login",
+            data={
+                "username": username,
+                "password": TEST_PASSWORD,
+            },
+        )
+
+        assert login.status_code == 200, login.text
+
+        data = login.json()
+
+        return {
+            "access_token": data["access_token"],
+            "refresh_token": data["refresh_token"],
+        }
+
+    return _create_user
