@@ -340,9 +340,20 @@ async def test_get_tracks_invalid_params(client: AsyncClient, query: dict[str, i
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("page", "size", "expected_slice"),
+    [
+        pytest.param(1, 2, slice(0, 2), id="full_page"),
+        pytest.param(2, 2, slice(2, 3), id="partial_last_page"),
+        pytest.param(3, 2, slice(0, 0), id="page_out_of_range"),
+    ],
+)
 async def test_get_tracks_valid_params(
     client: AsyncClient,
     tokens: dict[str, str],
+    page: int,
+    size: int,
+    expected_slice: slice,
 ) -> None:
     auth = {"Authorization": f"Bearer {tokens['access_token']}"}
 
@@ -356,35 +367,16 @@ async def test_get_tracks_valid_params(
         assert response.status_code == 201
         created_ids.append(response.json()["id"])
 
-    expected = created_ids[::-1]
+    response = await client.get("/tracks", params={"page": page, "size": size})
 
-    first = await client.get("/tracks", params={"page": 1, "size": 2})
-    second = await client.get("/tracks", params={"page": 2, "size": 2})
-    third = await client.get("/tracks", params={"page": 3, "size": 2})
+    assert response.status_code == 200
 
-    assert first.status_code == 200
-    assert second.status_code == 200
-    assert third.status_code == 200
+    body = response.json()
 
-    f_ids = [t["id"] for t in first.json()["items"]]
-    s_ids = [t["id"] for t in second.json()["items"]]
-    t_ids = [t["id"] for t in third.json()["items"]]
-
-    assert f_ids == expected[0:2]
-    assert s_ids == expected[2:3]
-    assert t_ids == []
-
-    assert first.json()["total"] == 3
-    assert second.json()["total"] == 3
-    assert third.json()["total"] == 3
-
-    assert first.json()["page"] == 1
-    assert second.json()["page"] == 2
-    assert third.json()["page"] == 3
-
-    assert first.json()["size"] == 2
-    assert second.json()["size"] == 2
-    assert third.json()["size"] == 2
+    assert [t["id"] for t in body["items"]] == created_ids[::-1][expected_slice]
+    assert body["total"] == 3
+    assert body["page"] == page
+    assert body["size"] == size
 
 
 @pytest.mark.asyncio
