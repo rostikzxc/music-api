@@ -33,6 +33,7 @@ async def test_track_success(client: AsyncClient, tokens: dict[str, str]) -> Non
         "duration": 60,
         "created_at": ANY,
         "uploader": {"id": user.json()["id"], "username": user.json()["username"]},
+        "likes_count": 0,
     }
 
 
@@ -131,6 +132,7 @@ async def test_get_track_success(
         "duration": 60,
         "created_at": ANY,
         "uploader": {"id": user_id, "username": username},
+        "likes_count": 0,
     }
 
 
@@ -230,6 +232,7 @@ async def test_get_tracks_with_items(
             "duration": 60,
             "created_at": ANY,
             "uploader": {"id": user_id, "username": username},
+            "likes_count": 0,
         },
     ]
 

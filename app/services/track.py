@@ -13,13 +13,14 @@ class TrackService:
         self.session = session
         self.track_repo = TrackRepository(session)
 
-    def _to_track_read(self, track: Track, user: User) -> TrackRead:
+    def _to_track_read(self, track: Track, user: User, likes_count: int) -> TrackRead:
         return TrackRead(
             id=track.id,
             title=track.title,
             duration=track.duration,
             created_at=track.created_at,
             uploader=UploaderShort(id=user.id, username=user.username),
+            likes_count=likes_count,
         )
 
     async def create_track(self, user: User, data: TrackCreate) -> TrackRead:
@@ -33,7 +34,7 @@ class TrackService:
         await self.track_repo.add(track)
         await self.session.commit()
 
-        return self._to_track_read(track, user)
+        return self._to_track_read(track, user, 0)
 
     async def get_track(self, track_id: int) -> TrackRead:
 
@@ -42,9 +43,9 @@ class TrackService:
         if row is None:
             raise TrackNotFound
 
-        track, user = row
+        track, user, likes = row
 
-        return self._to_track_read(track, user)
+        return self._to_track_read(track, user, likes)
 
     async def get_tracks(self, page: int, size: int) -> Page[TrackRead]:
 
@@ -54,8 +55,8 @@ class TrackService:
 
         items: list[TrackRead] = []
 
-        for track, user in rows:
-            items.append(self._to_track_read(track, user))
+        for track, user, likes in rows:
+            items.append(self._to_track_read(track, user, likes))
 
         total = await self.track_repo.count_tracks()
 
@@ -70,7 +71,7 @@ class TrackService:
         if row is None:
             raise TrackNotFound
 
-        track, _ = row
+        track, _, _ = row
 
         if user.id != track.user_id and user.role != UserRole.ADMIN:
             raise ForbiddenError

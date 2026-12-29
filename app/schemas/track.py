@@ -15,6 +15,7 @@ class TrackRead(BaseModel):
     duration: int
     created_at: datetime
     uploader: UploaderShort
+    likes_count: int
 
 
 class TrackCreate(BaseModel):
