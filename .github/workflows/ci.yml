@@ -29,8 +29,8 @@ jobs:
     env:
       POSTGRES_USER: music
       POSTGRES_PASSWORD: change_me
-      POSTGRES_DB: music
-      POSTGRES_HOST: db
+      POSTGRES_DB: music_test
+      POSTGRES_HOST: localhost
       POSTGRES_PORT: 5432
       SECRET_KEY: change_me
 
@@ -53,6 +53,11 @@ jobs:
 
       - name: Mypy
         run: mypy .
+
+      - name: Migrations
+        run: |
+          alembic upgrade head
+          alembic check
 
       - name: Pytest
         run: pytest -v 
